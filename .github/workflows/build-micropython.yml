@@ -1,0 +1,84 @@
+name: Build MicroPython Firmware
+
+on:
+  push:
+    branches:
+      - v1.29.0
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    strategy:
+      matrix:
+        board:
+          - ESP32_GENERIC_C3
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential \
+            cmake \
+            ninja-build \
+            git \
+            wget \
+            curl \
+            libffi-dev \
+            libssl-dev \
+            python3-venv \
+            dfu-util
+
+      - name: Install ESP-IDF
+        run: |
+          # 注意：这里的版本需要和你当前 MicroPython Tag 匹配。
+          # 如果编译报 ESP-IDF 版本错误，再按官方文档调整。
+          git clone --depth 1 --branch v5.5.2 \
+            https://github.com/espressif/esp-idf.git ~/esp-idf
+
+          cd ~/esp-idf
+          ./install.sh esp32c3
+
+      - name: Prepare ESP-IDF environment
+        run: |
+          echo "IDF_PATH=$HOME/esp-idf" >> "$GITHUB_ENV"
+          echo "$HOME/esp-idf/tools" >> "$GITHUB_PATH"
+
+      - name: Build mpy-cross
+        run: |
+          make -C mpy-cross -j$(nproc)
+
+      - name: Build ESP32 firmware
+        run: |
+          source "$IDF_PATH/export.sh"
+          cd ports/esp32
+          make BOARD=${{ matrix.board }} -j$(nproc)
+
+      - name: Show build files
+        run: |
+          find ports/esp32/build-${{ matrix.board }} \
+            -maxdepth 2 -type f \( -name "*.bin" -o -name "*.uf2" \) \
+            -print
+
+      - name: Upload firmware artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: micropython-${{ matrix.board }}
+          path: |
+            ports/esp32/build-${{ matrix.board }}/*.bin
+            ports/esp32/build-${{ matrix.board }}/*.uf2
+          if-no-files-found: error
+          retention-days: 30
