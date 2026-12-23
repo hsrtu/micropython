@@ -125,7 +125,7 @@ list(APPEND MICROPY_SOURCE_PORT
     mphalport.c
     fatfs_port.c
     help.c
-    machine_bitstream.c
+    //machine_bitstream.c
     machine_timer.c
     machine_pin.c
     machine_touchpad.c
